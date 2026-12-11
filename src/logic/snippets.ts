@@ -6,7 +6,15 @@ export interface Snippet {
     replacement: string;
 }
 
-export const VARIABLES = ['{date}', '{time}', '{datetime}', '{clipboard}', '{cursor}'] as const;
+export const BLOCK = '{{block}}';
+export const VARIABLES = [
+    '{date}',
+    '{time}',
+    '{datetime}',
+    '{clipboard}',
+    '{cursor}',
+    BLOCK,
+] as const;
 const CURSOR_MARKERS = ['{{cursor}}', '[[cursor]]', '{cursor}'];
 const CURSOR = String.fromCharCode(0xe000); // private-use placeholder, survives case changes
 
@@ -16,7 +24,15 @@ let cache: { key: string; snippets: Snippet[] } | null = null;
 
 /** Parses the "trigger ;; replacement" format (plus legacy JSON arrays). */
 export function parseSnippets(raw: unknown): Snippet[] {
-    if (Array.isArray(raw)) return raw as Snippet[];
+    if (Array.isArray(raw))
+        return raw.filter(
+            s =>
+                s &&
+                typeof s.trigger === 'string' &&
+                typeof s.replacement === 'string' &&
+                s.trigger.trim() &&
+                s.replacement.trim()
+        );
     if (typeof raw !== 'string') return [];
 
     const snippets: Snippet[] = [];
@@ -36,7 +52,7 @@ export function parseSnippets(raw: unknown): Snippet[] {
     if (!snippets.length && raw.trim().startsWith('[')) {
         try {
             const json = JSON.parse(raw);
-            if (Array.isArray(json)) return json;
+            if (Array.isArray(json)) return parseSnippets(json);
         } catch {
             /* not JSON */
         }

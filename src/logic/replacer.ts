@@ -8,6 +8,7 @@ import {
     triggerPrefix,
 } from '../settings';
 import {
+    BLOCK,
     detectCasing,
     expand,
     getSnippets,
@@ -126,7 +127,7 @@ function apply(ta: HTMLTextAreaElement, match: Match, clipboard?: string, caretA
     const end = start + typed.length;
 
     // Async path ({clipboard}): make sure the trigger is still where we found it
-    if (ta.value.slice(start, end) !== typed) return;
+    if (ta.value.slice(start, end) !== typed || ta.ownerDocument.activeElement !== ta) return false;
 
     const caretBefore = ta.selectionEnd;
     const casing = matchCase() ? detectCasing(typed.slice(prefixLength), snippet.trigger) : null;
@@ -143,9 +144,67 @@ function apply(ta: HTMLTextAreaElement, match: Match, clipboard?: string, caretA
     last = { ta, start, inserted: text + suffix, original: typed + suffix, caret };
     suppressed = null;
     notify('success', `Snippet expanded: ${snippet.trigger}`);
+    return true;
 }
 
-function expandMatch(ta: HTMLTextAreaElement, match: Match) {
+async function applyBlocks(ta: HTMLTextAreaElement, match: Match, newBlock: boolean) {
+    const { snippet, start, typed, prefixLength, suffix } = match;
+    const original = ta.value;
+    const end = start + typed.length + suffix.length;
+    const active = () =>
+        ta.ownerDocument.activeElement === ta &&
+        ta.value === original &&
+        ta.selectionStart === end &&
+        ta.selectionEnd === end;
+    const [uuid, clip] = await Promise.all([
+        logseq.Editor.checkEditing(),
+        needsClipboard(snippet.replacement) ? readClipboard() : '',
+    ]);
+    if (!active()) return;
+    if (typeof uuid !== 'string') throw new Error('No active Logseq block');
+
+    let casing = matchCase() ? detectCasing(typed.slice(prefixLength), snippet.trigger) : null;
+    const blocks = snippet.replacement.split(BLOCK).map(part => {
+        const block = expand(part, clip, casing);
+        if (casing === 'capitalize' && /\p{L}/u.test(block.text)) casing = null;
+        return block;
+    });
+    const marked = blocks.findIndex(b => b.cursor !== null);
+    blocks[blocks.length - 1].text += suffix;
+    if (newBlock) blocks.push({ text: '', cursor: null });
+    const target = newBlock || marked < 0 ? blocks.length - 1 : marked;
+    const tail = blocks[blocks.length - 1];
+    const pos = (target === 0 ? start : 0) + (blocks[target].cursor ?? tail.text.length);
+    tail.text += original.slice(end);
+
+    // Keep the trigger intact until all siblings exist.
+    const ids = [uuid];
+    try {
+        for (const block of blocks.slice(1)) {
+            const inserted = await logseq.Editor.insertBlock(ids[ids.length - 1], block.text, {
+                sibling: true,
+                focus: false,
+            });
+            if (!inserted) throw new Error('Could not insert sibling');
+            ids.push(inserted.uuid);
+            if (!active()) throw new Error('Editor changed during expansion');
+        }
+    } catch (error) {
+        for (const id of ids.slice(1).reverse()) await logseq.Editor.removeBlock(id);
+        throw error;
+    }
+    last = suppressed = null;
+    replaceRange(ta, start, original.length, blocks[0].text);
+    if (target === 0) ta.setSelectionRange(pos, pos);
+    else await logseq.Editor.editBlock(ids[target], { pos });
+    notify('success', `Snippet expanded: ${snippet.trigger}`);
+}
+
+function expandMatch(ta: HTMLTextAreaElement, match: Match, newBlock = false) {
+    if (match.snippet.replacement.includes(BLOCK)) {
+        void applyBlocks(ta, match, newBlock).catch(onError);
+        return;
+    }
     try {
         if (!needsClipboard(match.snippet.replacement)) return apply(ta, match);
         readClipboard()
@@ -169,12 +228,10 @@ function expandThenNewBlock(e: KeyboardEvent, ta: HTMLTextAreaElement, match: Ma
     // The clipboard is async, so Logseq's Enter can't wait for it: create the block ourselves
     e.preventDefault();
     e.stopPropagation();
-    readClipboard()
-        .then(async clip => {
-            apply(ta, match, clip, true);
-            const uuid = await logseq.Editor.checkEditing();
-            if (typeof uuid === 'string')
-                await logseq.Editor.insertBlock(uuid, '', { sibling: true, focus: true });
+    Promise.all([readClipboard(), logseq.Editor.checkEditing()])
+        .then(async ([clip, uuid]) => {
+            if (typeof uuid !== 'string' || !apply(ta, match, clip, true)) return;
+            await logseq.Editor.insertBlock(uuid, '', { sibling: true, focus: true });
         })
         .catch(onError);
 }
@@ -215,10 +272,12 @@ function onKeydown(e: KeyboardEvent) {
 
     const match = findMatch(ta, '');
     if (!match) return;
-    if (isEnter && enterMode() === 'newBlock') return expandThenNewBlock(e, ta, match);
+    const newBlock = isEnter && enterMode() === 'newBlock';
+    if (newBlock && !match.snippet.replacement.includes(BLOCK))
+        return expandThenNewBlock(e, ta, match);
     e.preventDefault();
     e.stopPropagation();
-    expandMatch(ta, match);
+    expandMatch(ta, match, newBlock);
 }
 
 function onInput(e: Event) {

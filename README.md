@@ -81,6 +81,9 @@ paste ;; {clipboard}
 - `{time}` → Current time (14:30)
 - `{datetime}` → Date and time (2026-02-15 14:30)
 - `{clipboard}` → Clipboard content
+- `{{block}}` → Start a sibling block. Use `\n` for line breaks within a block.
+
+For example, `agenda ;; **Notes**{{block}}{cursor}{{block}}**Meetings**` creates three blocks and places the cursor in the empty middle block. Enter in “Expand and create a new block” mode moves to an additional block instead. The single-Backspace shortcut only reverts single-block snippets.
 
 ### Multi-line Templates
 
@@ -168,13 +171,15 @@ The screenshot shows the plugin settings panel with example snippets, including 
 
 ### Build from Source
 
+Use Node.js 24 to match the release workflow.
+
 ```bash
 # Clone the repository
 git clone https://github.com/martinmoeller/logseq-snippets.git
 cd logseq-snippets
 
 # Install dependencies
-npm install
+npm ci
 
 # Build the plugin
 npm run build

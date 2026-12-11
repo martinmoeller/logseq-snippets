@@ -90,7 +90,7 @@ export const settingsSchema: SettingSchemaDesc[] = [
         title: 'Snippets (Raw Text)',
         description: `The plain-text version of the Snippet Manager. One snippet per line: trigger ;; replacement
 Use \\n for line breaks and # for comments (comments are removed when saving from the manager).
-Variables: {date}, {time}, {datetime}, {clipboard}, {cursor}`,
+Use {{block}} to start a sibling block. Variables: {date}, {time}, {datetime}, {clipboard}, {cursor}`,
         inputAs: 'textarea',
     },
 ];

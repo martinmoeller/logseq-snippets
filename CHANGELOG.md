@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
+- Use `{{block}}` to create sibling blocks, including empty blocks, from one snippet (#1)
+- Split-pane editing with a live block preview, cursor indicator and undo for deletions
 - **Snippet Manager**: modern dialog to search, create, edit and delete snippets, with variable chips, duplicate highlighting, light/dark theme and autosave
 - Command palette entry `Snippets: Manage snippets`
 - **Expand On** setting: choose Space, punctuation and/or Tab as expansion keys
@@ -15,10 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Trigger Prefix** setting (e.g. `;gh`) to rule out accidental expansions
 - **Match Capitalisation** setting: `Gm` → capitalised, `GM` → ALL CAPS
 - Triggers now expand at the caret position, not only at the end of the block
-- **Backspace right after an expansion reverts it** to the typed trigger
+- Backspace right after a single-block expansion restores the typed trigger
 - No expansion inside inline code, code blocks, URLs, `[[page refs]]`, `((block refs))` and `{{macros}}`
 
 ### Changed
+- Builds preserve the version. Explicit version bumps update both package files.
 - Single toolbar button opens the manager; import/export moved into it
 - Import now asks explicitly whether to append or replace
 - Code restructured (`logic/snippets.ts`, `logic/replacer.ts`, `ui/`), React-free `main.ts`, minified build

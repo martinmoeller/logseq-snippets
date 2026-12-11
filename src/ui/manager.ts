@@ -1,6 +1,9 @@
 import '@logseq/libs';
 import './styles.css';
 import {
+    BLOCK,
+    expand,
+    serializeSnippets,
     loadSnippets,
     normalizeTrigger,
     parseSnippets,
@@ -19,6 +22,7 @@ let nextId = 0;
 let openId: number | null = null;
 let query = '';
 let saveTimer: number | undefined;
+let saving = Promise.resolve(true);
 
 const app = document.getElementById('app')!;
 
@@ -65,12 +69,29 @@ function scheduleSave() {
     saveTimer = window.setTimeout(flushSave, 400);
 }
 
-async function flushSave() {
-    if (saveTimer === undefined) return;
+function flushSave(): Promise<boolean> {
+    if (saveTimer === undefined) return saving;
     clearTimeout(saveTimer);
     saveTimer = undefined;
-    await saveSnippets(items);
-    setStatus('All changes saved');
+    const snapshot = items.map(i => ({ ...i }));
+    const pending = saving.then(async () => {
+        try {
+            await saveSnippets(snapshot);
+            if (pending === saving && saveTimer === undefined)
+                setStatus(
+                    snapshot.some(i => !i.trigger.trim() || !i.replacement.trim())
+                        ? 'Incomplete snippets won’t be saved'
+                        : 'All changes saved'
+                );
+            return true;
+        } catch (error) {
+            console.error('Could not save snippets', error);
+            setStatus('Save failed. Edit to retry or export a copy.');
+            return false;
+        }
+    });
+    saving = pending;
+    return pending;
 }
 
 function setStatus(text: string) {
@@ -83,7 +104,7 @@ function setStatus(text: string) {
 function preview(text: string) {
     const frag = document.createDocumentFragment();
     const firstLine = text.split('\n')[0];
-    for (const part of firstLine.split(/(\{\w+\})/)) {
+    for (const part of firstLine.split(/(\{\{block\}\}|\{\w+\})/)) {
         if (!part) continue;
         frag.append(VARIABLES.includes(part as never) ? h('span', { class: 'var' }, part) : part);
     }
@@ -98,18 +119,16 @@ function renderRow(item: Item, dupes: Set<string>) {
 
     const head = h(
         'button',
-        { class: 'row-head', 'aria-expanded': String(isOpen), onClick: () => toggle(item.id) },
-        h('code', { class: 'trigger' }, item.trigger || '—'),
-        h('span', { class: 'arrow' }, '→'),
-        h('span', { class: 'preview' }, preview(item.replacement)),
+        { class: 'row-head', 'aria-current': String(isOpen), onClick: () => selectItem(item.id) },
+        h('code', { class: 'trigger' }, item.trigger || 'New snippet'),
+        h('span', { class: 'preview' }, preview(item.replacement || 'Add replacement text…')),
         dup
             ? h(
                   'span',
                   { class: 'badge warn', title: 'Another snippet uses the same trigger' },
                   'Duplicate'
               )
-            : '',
-        icon('chevron')
+            : ''
     );
 
     const row = h(
@@ -117,13 +136,32 @@ function renderRow(item: Item, dupes: Set<string>) {
         { class: `row${isOpen ? ' open' : ''}${dup ? ' dup' : ''}`, 'data-id': String(item.id) },
         head
     );
-    if (isOpen) row.append(renderEditor(item));
     return row;
 }
 
 function renderEditor(item: Item) {
+    const output = h('ul', { class: 'output' });
+    const refreshPreview = () => {
+        let marked = false;
+        output.replaceChildren(
+            ...item.replacement.split(BLOCK).map(part => {
+                const { text, cursor } = expand(part, '[clipboard]');
+                if (cursor === null || marked) return h('li', {}, text || '\u200b');
+                marked = true;
+                return h(
+                    'li',
+                    {},
+                    text.slice(0, cursor),
+                    h('span', { class: 'caret', title: 'Cursor position' }),
+                    text.slice(cursor)
+                );
+            })
+        );
+    };
+    refreshPreview();
     const update = (patch: Partial<Snippet>) => {
         Object.assign(item, patch);
+        refreshPreview();
         refreshRowHeads();
         scheduleSave();
     };
@@ -153,8 +191,6 @@ function renderEditor(item: Item) {
         update({ replacement: replacement.value });
     };
 
-    queueMicrotask(() => (item.trigger ? replacement : trigger).focus());
-
     return h(
         'div',
         { class: 'editor' },
@@ -170,10 +206,15 @@ function renderEditor(item: Item) {
                     h(
                         'button',
                         { class: 'chip', title: `Insert ${v}`, onClick: () => insertVar(v) },
-                        v
+                        v === BLOCK ? '+ Block' : v
                     )
                 )
-            ),
+            )
+        ),
+        h('section', { class: 'sample' }, h('h2', {}, 'Block preview'), output),
+        h(
+            'div',
+            { class: 'actions' },
             h(
                 'button',
                 { class: 'btn ghost danger', onClick: () => remove(item.id) },
@@ -186,8 +227,9 @@ function renderEditor(item: Item) {
 
 function refreshRowHeads() {
     const dupes = duplicates();
+    const byId = new Map(items.map(item => [String(item.id), item]));
     for (const row of app.querySelectorAll<HTMLElement>('.row')) {
-        const it = items.find(i => String(i.id) === row.dataset.id);
+        const it = byId.get(row.dataset.id!);
         if (!it) continue;
         const fresh = renderRow(it, dupes);
         row.className = fresh.className;
@@ -198,7 +240,10 @@ function refreshRowHeads() {
 
 function updateCount() {
     const el = app.querySelector('.count');
-    if (el) el.textContent = String(items.length);
+    if (el)
+        el.textContent = query
+            ? `${app.querySelectorAll('.row').length} / ${items.length}`
+            : String(items.length);
 }
 
 function renderList() {
@@ -209,6 +254,11 @@ function renderList() {
     );
     const dupes = duplicates();
 
+    const selected = visible.find(i => i.id === openId) ?? visible[0];
+    openId = selected?.id ?? null;
+    const detail = app.querySelector<HTMLElement>('.detail')!;
+    detail.hidden = !selected;
+    detail.replaceChildren(...(selected ? [renderEditor(selected)] : []));
     list.replaceChildren(
         ...(visible.length
             ? visible.map(i => renderRow(i, dupes))
@@ -240,6 +290,7 @@ function renderShell() {
     const search = h('input', {
         class: 'input search',
         type: 'search',
+        'aria-label': 'Search snippets',
         placeholder: 'Search snippets…',
         value: query,
         onInput: () => {
@@ -291,17 +342,23 @@ function renderShell() {
                     ),
                     h(
                         'button',
-                        { class: 'btn primary', onClick: add },
+                        { class: 'btn primary', 'aria-label': 'New snippet', onClick: add },
                         icon('plus'),
                         h('span', { class: 'label' }, 'New')
                     )
                 ),
                 h('div', { class: 'notice', hidden: true }),
-                h('ul', { class: 'list' }),
+                h(
+                    'div',
+                    { class: 'workspace' },
+                    h('ul', { class: 'list' }),
+                    h('div', { class: 'detail' })
+                ),
                 h(
                     'footer',
                     { class: 'footer' },
-                    h('span', { class: 'status' }, expandHint()),
+                    h('span', { class: 'hint' }, expandHint()),
+                    h('span', { class: 'status', role: 'status' }),
                     h('button', { class: 'link', onClick: openSettings }, 'Settings')
                 )
             )
@@ -312,9 +369,10 @@ function renderShell() {
 
 /* ---------- actions ---------- */
 
-function toggle(id: number) {
-    openId = openId === id ? null : id;
+function selectItem(id: number) {
+    openId = id;
     renderList();
+    app.querySelector<HTMLTextAreaElement>('textarea')?.focus();
 }
 
 function add() {
@@ -324,17 +382,38 @@ function add() {
     query = '';
     (app.querySelector('.search') as HTMLInputElement).value = '';
     renderList();
+    app.querySelector('.list')!.scrollTop = 0;
+    app.querySelector<HTMLInputElement>('.mono')?.focus();
 }
 
 function remove(id: number) {
+    const previous = items.find(i => i.id === id)!;
+    const index = items.indexOf(previous);
     items = items.filter(i => i.id !== id);
     if (openId === id) openId = null;
     renderList();
+    showNotice(
+        'Snippet deleted',
+        h(
+            'button',
+            {
+                class: 'btn ghost',
+                onClick: () => {
+                    items.splice(index, 0, previous);
+                    hideNotice();
+                    selectItem(id);
+                    scheduleSave();
+                },
+            },
+            'Undo'
+        ),
+        h('button', { class: 'btn ghost', onClick: hideNotice }, 'Dismiss')
+    );
     scheduleSave();
 }
 
 function exportFile() {
-    const blob = new Blob([String(logseq.settings?.['snippets'] ?? '')], { type: 'text/plain' });
+    const blob = new Blob([serializeSnippets(items)], { type: 'text/plain' });
     const a = h('a', {
         href: URL.createObjectURL(blob),
         download: `logseq-snippets-${new Date().toISOString().slice(0, 10)}.txt`,
@@ -396,14 +475,43 @@ export function openManager() {
 }
 
 async function close() {
-    await flushSave();
+    if (!(await flushSave())) {
+        showNotice(
+            'Could not save your changes.',
+            h(
+                'button',
+                {
+                    class: 'btn primary',
+                    onClick: () => {
+                        hideNotice();
+                        scheduleSave();
+                    },
+                },
+                'Retry'
+            ),
+            h('button', { class: 'btn ghost', onClick: exportFile }, 'Export'),
+            h(
+                'button',
+                {
+                    class: 'btn ghost danger',
+                    onClick: () => {
+                        saving = Promise.resolve(true);
+                        logseq.hideMainUI({ restoreEditingCursor: true });
+                    },
+                },
+                'Discard changes'
+            )
+        );
+        return false;
+    }
+    if (saveTimer !== undefined) return false;
     logseq.hideMainUI({ restoreEditingCursor: true });
+    return true;
 }
 
 /** The manager overlay sits above Logseq's settings dialog, so close it first. */
 async function openSettings() {
-    await close();
-    logseq.showSettingsUI();
+    if (await close()) logseq.showSettingsUI();
 }
 
 export async function initManager() {
@@ -421,7 +529,7 @@ export async function initManager() {
             app.contains(document.activeElement) &&
             document.activeElement !== app.querySelector('.search')
         ) {
-            toggle(openId);
+            app.querySelector<HTMLInputElement>('.search')?.focus();
         } else {
             void close();
         }

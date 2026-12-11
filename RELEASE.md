@@ -1,6 +1,12 @@
 # Release Guide for Logseq Marketplace
 
-## Current Version: 0.2.1
+## Current Version: 0.3.0
+
+Run `npm run bump:minor` or `npm run bump:patch` once when preparing a release.
+Run `npm ci`, `npm run lint`, `npm test` and `npm run build` before committing.
+Push the commit and matching version tag together. GitHub Actions builds and publishes the ZIP and package.json.
+
+## Archived v0.2.1 release notes and manual instructions
 
 ## Pre-Release Checklist
 
