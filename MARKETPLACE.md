@@ -10,7 +10,7 @@
 
 ## Description
 
-A powerful text expansion plugin for Logseq with dynamic variables, multi-line support, and smart features.
+Expand short triggers into reusable text and multiple Logseq blocks. Supports dynamic variables, clipboard insertion, cursor placement, and snippet import and export.
 
 ## Short Description (for marketplace)
 

@@ -40,7 +40,7 @@ git push myfork add-logseq-snippets
 ```markdown
 # Add Logseq Snippets Plugin
 
-A powerful text expansion plugin for Logseq with advanced features.
+Expand short triggers into reusable text and multiple Logseq blocks. Supports dynamic variables, clipboard insertion, cursor placement, and snippet import and export.
 
 ## Plugin Information
 
@@ -104,7 +104,7 @@ packages/logseq-snippets/
 ```json
 {
   "title": "Logseq Snippets",
-  "description": "A powerful text expansion plugin with dynamic variables, multi-line support, and smart features. Transform short triggers into longer text with {date}, {time}, {clipboard} variables, import/export, and customizable behavior.",
+  "description": "Expand short triggers into reusable text and multiple Logseq blocks. Supports dynamic variables, clipboard insertion, cursor placement, and snippet import and export.",
   "author": "Martin Möller",
   "repo": "martinmoeller/logseq-snippets",
   "icon": "icon.svg",
